@@ -1,0 +1,135 @@
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from dotenv import load_dotenv
+import jwt
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from pydantic import BaseModel, EmailStr, Field
+from pwdlib import PasswordHash
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+
+from database import engine
+from models import User
+
+
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+
+SECRET_KEY = os.environ["JWT_SECRET"]
+
+ALGORITHM = "HS256"
+
+password_hasher = PasswordHash.recommended()
+dummy_hash = password_hasher.hash("unused-dummy-password")
+bearer = HTTPBearer()
+
+
+class Credentials(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=12, max_length=128)
+
+
+@router.post("/register", status_code=201)
+def register(data: Credentials):
+    with Session(engine) as session:
+        user = User(
+            email=data.email.lower(),
+            password_hash=password_hasher.hash(data.password)
+        )
+
+        session.add(user)
+
+        try:
+            session.commit()
+            session.refresh(user)
+
+        except IntegrityError:
+            session.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Account already exists"
+            )
+
+        return {
+            "id": str(user.id),
+            "email": user.email,
+            "message": "Account created successfully"
+        }
+
+
+@router.post("/login")
+def login(data: Credentials):
+    with Session(engine) as session:
+        user = session.scalar(
+            select(User).where(
+                User.email == data.email.lower()
+            )
+        )
+
+        valid = password_hasher.verify(
+            data.password,
+            user.password_hash if user else dummy_hash
+        )
+
+        if not user or not valid:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid email or password"
+            )
+
+        token = jwt.encode(
+            {
+                "sub": str(user.id),
+                "exp": datetime.now(timezone.utc)
+                + timedelta(minutes=30)
+            },
+            SECRET_KEY,
+            algorithm=ALGORITHM
+        )
+
+        return {
+            "access_token": token,
+            "token_type": "bearer"
+        }
+
+
+@router.get("/me")
+def current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(bearer)
+):
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            SECRET_KEY,
+            algorithms=[ALGORITHM],
+            options={"require": ["exp", "sub"]}
+        )
+
+        user_id = uuid.UUID(payload["sub"])
+
+    except (jwt.InvalidTokenError, ValueError):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired token"
+        )
+
+    with Session(engine) as session:
+        user = session.get(User, user_id)
+
+        if not user:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid user"
+            )
+
+        return {
+            "id": str(user.id),
+            "email": user.email,
+            "role": user.role
+        }
