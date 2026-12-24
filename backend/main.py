@@ -1,0 +1,52 @@
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, HTTPException
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from database import engine
+from auth import router as auth_router
+from models import Base
+
+app = FastAPI(
+    title="LedgerFlow API",
+    description="Financial transaction infrastructure",
+    version="0.1.0"
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+Base.metadata.create_all(bind=engine)
+
+app.include_router(auth_router)
+
+@app.get("/health")
+def health_check():
+    return {
+        "service": "LedgerFlow",
+        "status": "healthy"
+    }
+
+
+@app.get("/health/db")
+def database_health():
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+        return {
+            "database": "PostgreSQL",
+            "status": "connected"
+        }
+
+    except SQLAlchemyError:
+        raise HTTPException(
+            status_code=503,
+            detail="Database connection failed"
+        )
