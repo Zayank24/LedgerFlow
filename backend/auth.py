@@ -10,13 +10,10 @@ from pydantic import BaseModel, EmailStr, Field
 from pwdlib import PasswordHash
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from backend.db import create_session, get_engine
+from backend.models import User
 
-
-from database import engine
-from models import User
-
-
+engine = get_engine()
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
@@ -37,7 +34,7 @@ class Credentials(BaseModel):
 
 @router.post("/register", status_code=201)
 def register(data: Credentials):
-    with Session(engine) as session:
+    with create_session() as session:
         user = User(
             email=data.email.lower(),
             password_hash=password_hasher.hash(data.password)
@@ -65,7 +62,7 @@ def register(data: Credentials):
 
 @router.post("/login")
 def login(data: Credentials):
-    with Session(engine) as session:
+    with create_session() as session:
         user = session.scalar(
             select(User).where(
                 User.email == data.email.lower()
@@ -119,7 +116,7 @@ def current_user(
             detail="Invalid or expired token"
         )
 
-    with Session(engine) as session:
+    with create_session() as session:
         user = session.get(User, user_id)
 
         if not user:

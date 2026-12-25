@@ -1,21 +1,7 @@
-import os
-from pathlib import Path
+"""Compatibility exports; new code should import database access from backend.db."""
 
-from dotenv import load_dotenv
-from sqlalchemy import create_engine, URL
+from backend.db import create_db_engine, create_session, get_engine
 
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+engine = get_engine()
 
-database_url = URL.create(
-    drivername="postgresql+psycopg",
-    username="ledgerflow",
-    password=os.environ["POSTGRES_PASSWORD"],
-    host="localhost",
-    port=5432,
-    database="ledgerflow"
-)
-
-engine = create_engine(
-    database_url,
-    pool_pre_ping=True
-)
+__all__ = ["engine", "create_db_engine", "create_session", "get_engine"]

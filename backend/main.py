@@ -2,9 +2,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
-from database import engine
-from auth import router as auth_router
-from models import Base
+from backend.db import get_engine
+from backend.models import Base
+
+from backend.auth import router as auth_router
+
+engine = get_engine()
 
 app = FastAPI(
     title="LedgerFlow API",
