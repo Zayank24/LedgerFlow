@@ -4,7 +4,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from backend.db import get_engine
 from backend.models import Base
-
+from backend.accounts import router as accounts_router
+from backend.history import router as history_router 
 from backend.auth import router as auth_router
 
 engine = get_engine()
@@ -28,6 +29,8 @@ app.add_middleware(
 Base.metadata.create_all(bind=engine)
 
 app.include_router(auth_router)
+app.include_router(accounts_router)
+app.include_router(history_router)
 
 @app.get("/health")
 def health_check():

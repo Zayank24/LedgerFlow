@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from backend.db import create_session, get_engine
 from backend.models import User
+from backend.core.enums import UserRole 
 
 engine = get_engine()
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -24,7 +25,7 @@ ALGORITHM = "HS256"
 
 password_hasher = PasswordHash.recommended()
 dummy_hash = password_hasher.hash("unused-dummy-password")
-bearer = HTTPBearer()
+bearer = HTTPBearer(auto_error=False)
 
 
 class Credentials(BaseModel):
@@ -96,10 +97,25 @@ def login(data: Credentials):
         }
 
 
-@router.get("/me")
-def current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(bearer)
-):
+class AuthenticatedUser(BaseModel):
+    id: uuid.UUID
+    email: EmailStr
+    role: UserRole
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer)
+) -> AuthenticatedUser:
+
+    unauthorized = HTTPException(
+        status_code=401,
+        detail="Invalid or expired token",
+        headers={"WWW-Authenticate": "Bearer"}
+    )
+
+    if credentials is None:
+        raise unauthorized
+
     try:
         payload = jwt.decode(
             credentials.credentials,
@@ -110,23 +126,24 @@ def current_user(
 
         user_id = uuid.UUID(payload["sub"])
 
-    except (jwt.InvalidTokenError, ValueError):
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid or expired token"
-        )
+    except (jwt.InvalidTokenError, ValueError, TypeError):
+        raise unauthorized
 
     with create_session() as session:
         user = session.get(User, user_id)
 
-        if not user:
-            raise HTTPException(
-                status_code=401,
-                detail="Invalid user"
-            )
+        if user is None:
+            raise unauthorized
 
-        return {
-            "id": str(user.id),
-            "email": user.email,
-            "role": user.role
-        }
+        return AuthenticatedUser(
+            id=user.id,
+            email=user.email,
+            role=user.role
+        )
+
+
+@router.get("/me", response_model=AuthenticatedUser)
+def current_user(
+    user: AuthenticatedUser = Depends(get_current_user)
+):
+    return user

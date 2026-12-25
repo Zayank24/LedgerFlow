@@ -16,7 +16,7 @@ type User = {
 export default function AuthGate({
   children,
 }: {
-  children: ReactNode;
+  children: (token: string) => ReactNode;
 }) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
@@ -110,7 +110,7 @@ export default function AuthGate({
           </button>
         </header>
 
-        {children}
+        {children(session.token)}
       </>
     );
   }
