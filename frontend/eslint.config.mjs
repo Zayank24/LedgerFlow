@@ -1,3 +1,4 @@
+// ESLint rules for the Next.js frontend, including generated-output exclusions.
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";

@@ -1,3 +1,5 @@
+"""Unit tests for double-entry balance rules and account transaction permissions."""
+
 from uuid import uuid4
 import pytest
 

@@ -1,3 +1,9 @@
+"""SQLAlchemy models for users, customer accounts, and verification records.
+
+These tables are registered through backend/models/__init__.py and share the
+declarative base from backend/db/base.py.
+"""
+
 from datetime import datetime
 from typing import Optional
 from uuid import UUID, uuid4

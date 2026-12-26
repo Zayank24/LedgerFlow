@@ -1,3 +1,5 @@
+"""Central model exports used to register tables and simplify backend imports."""
+
 from backend.db import Base
 from backend.models.accounts import Account, User, Verification
 from backend.models.ledger import IdempotencyRecord, LedgerEntry, Transaction

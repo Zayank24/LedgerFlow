@@ -360,6 +360,7 @@ function Dashboard({ token }: { token: string }) {
   );
 }
 
+// Gate the dashboard behind login or account registration.
 export default function Home() {
   return (
     <AuthGate>

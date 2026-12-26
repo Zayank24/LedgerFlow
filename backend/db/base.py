@@ -1,3 +1,5 @@
+"""Shared SQLAlchemy declarative base and stable database naming conventions."""
+
 from sqlalchemy import MetaData
 from sqlalchemy.orm import DeclarativeBase
 
@@ -13,4 +15,6 @@ NAMING_CONVENTION = {
 
 
 class Base(DeclarativeBase):
+    """Base metadata inherited by all SQLAlchemy models."""
+
     metadata = MetaData(naming_convention=NAMING_CONVENTION)

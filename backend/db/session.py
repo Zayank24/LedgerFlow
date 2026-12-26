@@ -1,3 +1,9 @@
+"""Database engine and session factories for backend code.
+
+The API routers and transaction service use these helpers to share one lazily
+created SQLAlchemy engine while keeping each request's work in its own session.
+"""
+
 import os
 from pathlib import Path
 from typing import Any
@@ -14,6 +20,7 @@ _engine: Engine | None = None
 
 
 def create_db_engine(database_url: URL | str | None = None, **kwargs: Any) -> Engine:
+    """Create an engine from an override URL or the configured PostgreSQL defaults."""
     if database_url is None:
         database_url = URL.create(
             drivername="postgresql+psycopg",
@@ -29,6 +36,7 @@ def create_db_engine(database_url: URL | str | None = None, **kwargs: Any) -> En
 
 
 def get_engine() -> Engine:
+    """Return the process-wide engine, creating it on first use."""
     global _engine
     if _engine is None:
         _engine = create_db_engine()
@@ -36,4 +44,5 @@ def get_engine() -> Engine:
 
 
 def create_session() -> Session:
+    """Create a new SQLAlchemy session bound to the shared engine."""
     return Session(get_engine())

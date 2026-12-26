@@ -1,3 +1,4 @@
+// Next.js build, caching, and Turbopack configuration for the frontend app.
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
