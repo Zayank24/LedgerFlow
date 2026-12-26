@@ -1,5 +1,15 @@
 "use client";
 
+/*
+ * LedgerFlow authenticated dashboard.
+ *
+ * Main use: switch between overview, account, transaction, and placeholder
+ * operational views while sharing account data and refresh state. It is the
+ * top-level Next.js screen in this file, wrapped by AuthGate, and uses api.ts,
+ * TransactionForms.tsx, and TransactionHistory.tsx. Its data comes from the
+ * account and transaction routers in backend/.
+ */
+
 import AuthGate from "./AuthGate";
 import { useEffect, useState } from "react";
 import { apiRequest, formatCAD } from "./api";
@@ -17,6 +27,7 @@ const sections = {
 
 type Section = keyof typeof sections;
 
+// authenticated dashboard with account, transaction, and placeholder views
 function Dashboard({ token }: { token: string }) {
   const [active, setActive] = useState<Section>("Overview");
   const [accounts, setAccounts] = useState<Account[] | null>(null);
@@ -25,6 +36,7 @@ function Dashboard({ token }: { token: string }) {
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
 
+  // load accounts and cancel stale requests when the view changes
   useEffect(() => {
     const controller = new AbortController();
 
@@ -50,6 +62,7 @@ function Dashboard({ token }: { token: string }) {
     return () => controller.abort();
   }, [token, refresh]);
 
+  // create a CAD sandbox account and open the accounts view
   async function createAccount() {
     setCreating(true);
     setError("");
@@ -86,6 +99,7 @@ function Dashboard({ token }: { token: string }) {
     0
   ) ?? 0;
 
+  // These dashboard counts are projections of the account records returned by the API.
   const verifiedAccounts = accounts?.filter(
     (account) => account.status === "verified"
   ).length ?? 0;

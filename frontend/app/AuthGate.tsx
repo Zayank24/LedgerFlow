@@ -1,5 +1,13 @@
 "use client";
 
+/*
+ * Authentication boundary for the LedgerFlow frontend.
+ *
+ * Main use: display login/registration UI and expose an authenticated JWT to
+ * the dashboard child. Used by frontend/app/page.tsx and depends on the
+ * /auth/register, /auth/login, and /auth/me backend routes in backend/auth.py.
+ */
+
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 
@@ -13,6 +21,7 @@ type User = {
   role: string;
 };
 
+// require a valid session before displaying the application
 export default function AuthGate({
   children,
 }: {
@@ -28,12 +37,14 @@ export default function AuthGate({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  // register first when needed, then sign in and load the user profile
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
     setLoading(true);
 
     try {
+      // Registration is optional: login-only mode skips this step and uses the existing account.
       if (mode === "register") {
         const registration = await fetch(
           `${API_URL}/auth/register`,
@@ -66,6 +77,7 @@ export default function AuthGate({
 
       const data = await login.json();
 
+      // Verify the token before entering the dashboard instead of trusting the login response alone.
       const profile = await fetch(`${API_URL}/auth/me`, {
         headers: {
           Authorization: `Bearer ${data.access_token}`,

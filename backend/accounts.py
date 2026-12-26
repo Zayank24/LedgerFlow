@@ -1,3 +1,11 @@
+"""Sandbox account API and ownership queries.
+
+Main use: create accounts and calculate balances from posted ledger entries.
+backend/main.py registers this router. It depends on backend/auth.py for the
+current user and backend/models/accounts.py plus backend/models/ledger.py for
+account and transaction data. frontend/app/page.tsx is its primary client.
+"""
+
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -20,10 +28,12 @@ router = APIRouter(
 )
 
 
+# request fields for creating a sandbox account
 class AccountCreate(BaseModel):
     currency: Literal["CAD"] = "CAD"
 
 
+# account data exposed to API clients
 class AccountRead(BaseModel):
     id: UUID
     currency: str
@@ -32,6 +42,7 @@ class AccountRead(BaseModel):
     created_at: datetime
 
 
+# convert an account and computed balance into the response shape
 def serialize_account(account, balance):
     return AccountRead(
         id=account.id,
@@ -42,7 +53,9 @@ def serialize_account(account, balance):
     )
 
 
+# build a query for sandbox accounts owned by the current user
 def owned_accounts_query(user_id: UUID):
+    # Correlate one posted ledger sum to each account; coalesce makes a zero-balance account return 0.
     balance = (
         select(
             func.coalesce(
@@ -63,11 +76,13 @@ def owned_accounts_query(user_id: UUID):
 
     return select(Account, balance).where(
         Account.owner_id == user_id,
+        # Exclude system clearing accounts and only expose sandbox accounts in this API.
         Account.is_system_clearing.is_(False),
         Account.is_sandbox.is_(True)
     )
 
 
+# create an unverified sandbox account for the current user
 @router.post("", status_code=201, response_model=AccountRead)
 def create_account(
     data: AccountCreate,
@@ -90,6 +105,7 @@ def create_account(
         return serialize_account(account, 0)
 
 
+# return all sandbox accounts owned by the current user
 @router.get("", response_model=list[AccountRead])
 def list_accounts(
     user: AuthenticatedUser = Depends(get_current_user)
@@ -106,6 +122,7 @@ def list_accounts(
         ]
 
 
+# return one owned account and its posted ledger balance
 @router.get("/{account_id}/balance", response_model=AccountRead)
 def get_balance(
     account_id: UUID,

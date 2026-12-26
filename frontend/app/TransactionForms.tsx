@@ -1,5 +1,13 @@
 "use client";
 
+/*
+ * Deposit and transfer form for the LedgerFlow dashboard.
+ *
+ * Main use: validate simulated CAD amounts and submit idempotent transaction
+ * requests. Used by frontend/app/page.tsx and depends on frontend/app/api.ts
+ * and the /transactions/deposit and /transactions/transfer backend routes.
+ */
+
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiRequest, formatCAD } from "./api";
@@ -7,6 +15,7 @@ import type { Account } from "./api";
 
 type Mode = "deposit" | "transfer";
 
+// submit deposits or transfers and keep the form state synchronized
 export default function TransactionForms({
   token,
   accounts,
@@ -29,6 +38,7 @@ export default function TransactionForms({
     key: string;
   } | null>(null);
 
+  // validate the amount and send one idempotent transaction request
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
@@ -36,6 +46,7 @@ export default function TransactionForms({
 
     const value = amount.trim();
 
+    // Accept decimal-dollar input, but normalize it to integer cents before sending it.
     if (!/^\d+(\.\d{1,2})?$/.test(value)) {
       setError("Enter a valid dollar amount with up to two decimals.");
       return;
@@ -54,6 +65,7 @@ export default function TransactionForms({
       return;
     }
 
+    // Deposit payloads omit source_account_id; transfer payloads include it through the conditional spread.
     const payload = {
       destination_account_id: destination,
       amount_cents: cents,
@@ -65,6 +77,8 @@ export default function TransactionForms({
 
     const fingerprint = JSON.stringify({ mode, payload });
 
+    // Reusing the key across retries prevents the same request from posting twice.
+    // It changes only when the transaction inputs change or the submit succeeds.
     if (pending.current?.fingerprint !== fingerprint) {
       pending.current = {
         fingerprint,

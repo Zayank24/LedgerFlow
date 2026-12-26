@@ -1,3 +1,11 @@
+"""Transaction history API for sandbox accounts.
+
+Main use: return recent incoming, outgoing, and internal transactions for the
+authenticated user. backend/main.py registers this router and it uses
+backend/auth.py for authentication plus account and ledger models. The
+frontend transaction history component consumes this endpoint.
+"""
+
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -19,6 +27,7 @@ router = APIRouter(
 )
 
 
+# transaction history fields returned to the requesting user
 class TransactionHistoryRead(BaseModel):
     id: UUID
     tx_type: TxType
@@ -31,6 +40,7 @@ class TransactionHistoryRead(BaseModel):
     created_at: datetime
 
 
+# list recent transactions that involve any account owned by the user
 @router.get(
     "/history",
     response_model=list[TransactionHistoryRead]
@@ -41,6 +51,7 @@ def transaction_history(
 ):
     with create_session() as session:
 
+        # Restrict the response to customer-owned sandbox accounts, excluding system accounts.
         owned_ids = set(
             session.scalars(
                 select(Account.id).where(
@@ -76,6 +87,7 @@ def transaction_history(
             outgoing = tx.source_account_id in owned_ids
             incoming = tx.destination_account_id in owned_ids
 
+            # Direction describes the transaction relative to the current user's accounts.
             if outgoing and incoming:
                 direction = "internal"
             elif incoming:
