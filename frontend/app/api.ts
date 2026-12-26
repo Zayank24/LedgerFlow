@@ -1,16 +1,9 @@
-/*
- * Shared API client for the LedgerFlow dashboard.
- *
- * Main use: centralize the API base URL, bearer authentication, error handling,
- * and CAD formatting. Used by the auth gate and every dashboard component.
- * Its API contract corresponds to the routers registered in backend/main.py.
- */
-
+// use the local backend if no api url is configured
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL ||
   "http://127.0.0.1:8001";
 
-// account fields used by the dashboard and transaction forms
+// structure of a financial account coming from the backend
 export type Account = {
   id: string;
   currency: string;
@@ -19,7 +12,30 @@ export type Account = {
   created_at: string;
 };
 
-// send an authenticated API request and normalize common failures
+// keep the status code and error details so the frontend
+// knows why a request failed
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: unknown;
+
+  constructor(status: number, detail: unknown) {
+    super(
+      status === 401
+        ? "Session expired. Please sign in again."
+        : typeof detail === "string"
+        ? detail
+        : status === 422
+        ? "Invalid request. Check your input."
+        : `Request failed (${status})`
+    );
+
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+// reusable api request function for all protected endpoints
 export async function apiRequest<T>(
   path: string,
   token: string,
@@ -27,37 +43,31 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const headers = new Headers(options.headers);
 
+  // pass the jwt so the backend knows who is making the request
   headers.set("Authorization", `Bearer ${token}`);
 
   if (options.body) {
     headers.set("Content-Type", "application/json");
   }
 
+  // disable caching so balances are always fetched from the backend
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
     headers,
     cache: "no-store",
   });
 
-  // Every authenticated page uses the same 401 behavior to end stale sessions consistently.
-  if (response.status === 401) {
-    throw new Error("Session expired. Please sign in again.");
-  }
-
+  // pass the actual status code instead of throwing a generic error
   if (!response.ok) {
     const data = await response.json().catch(() => null);
 
-    throw new Error(
-      typeof data?.detail === "string"
-        ? data.detail
-        : "Request failed"
-    );
+    throw new ApiError(response.status, data?.detail);
   }
 
   return response.json();
 }
 
-// format integer-cent balances using Canadian currency rules
+// money is stored in cents, convert it to dollars for the ui
 export function formatCAD(cents: number) {
   return new Intl.NumberFormat("en-CA", {
     style: "currency",
