@@ -10,7 +10,7 @@
 
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { apiRequest, formatCAD } from "./api";
+import { apiRequest, ApiError, formatCAD } from "./api";
 import type { Account } from "./api";
 
 type Mode = "deposit" | "transfer";
@@ -66,6 +66,33 @@ export default function TransactionForms({
     }
 
     // Deposit payloads omit source_account_id; transfer payloads include it through the conditional spread.
+    // check the account restrictions before calling the backend
+    const sourceAccount = accounts.find(
+      (account) => account.id === source
+    );
+
+    const destinationAccount = accounts.find(
+      (account) => account.id === destination
+    );
+
+    if (
+      mode === "deposit" &&
+      destinationAccount?.status === "frozen"
+    ) {
+      setError("Deposits are blocked on frozen accounts.");
+      return;
+    }
+
+    if (
+      mode === "transfer" &&
+      sourceAccount &&
+      ["unverified", "frozen"].includes(sourceAccount.status)
+    ) {
+      setError(
+        "Your source account is restricted from making transfers."
+      );
+      return;
+    }
     const payload = {
       destination_account_id: destination,
       amount_cents: cents,
@@ -113,15 +140,39 @@ export default function TransactionForms({
       onSuccess();
 
     } catch (err) {
+  // handle errors depending on the backend response
+  if (err instanceof ApiError) {
+    if (err.status === 409) {
+      // dont create another key and risk a duplicate payment
       setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to submit transaction."
+        "Transaction conflict. Check your history before retrying."
       );
-
-    } finally {
-      setLoading(false);
+    } else if (err.status === 422) {
+      setError(
+        typeof err.detail === "string"
+          ? err.detail
+          : "Invalid transaction details. Check your inputs."
+      );
+    } else if (err.status === 403) {
+      setError(
+        typeof err.detail === "string"
+          ? err.detail
+          : "Your account is restricted from this transaction."
+      );
+    } else {
+      setError(err.message);
     }
+  } else {
+    setError(
+      err instanceof Error
+        ? err.message
+        : "Unable to submit transaction."
+    );
+  }
+} finally {
+  // finished processing, enable the form again
+  setLoading(false);
+}
   }
 
   const inputStyle =
@@ -161,6 +212,12 @@ export default function TransactionForms({
       <p className="text-gray-500 text-sm mt-2 mb-6">
         All transactions use simulated CAD funds.
       </p>
+      {/* show the restrictions before the user submits anything */}
+      <div className="mb-6 rounded-lg bg-amber-50 border border-amber-200 p-4 text-sm text-amber-800">
+        {mode === "deposit"
+          ? "Deposits are allowed on unverified accounts, but not frozen accounts."
+          : "Unverified and frozen accounts are restricted from making transfers."}
+      </div>
 
       <form onSubmit={submit} className="space-y-5">
 
@@ -182,6 +239,8 @@ export default function TransactionForms({
                   {account.currency} · {account.id.slice(0, 8)}
                   {" · "}
                   {formatCAD(account.balance_cents)}
+                  {" · "}
+                  {account.status.replace(/_/g, " ")}
                 </option>
               ))}
             </select>
@@ -212,6 +271,8 @@ export default function TransactionForms({
                   {account.currency} · {account.id.slice(0, 8)}
                   {" · "}
                   {formatCAD(account.balance_cents)}
+                  {" · "}
+                  {account.status.replace(/_/g, " ")}
                 </option>
               ))}
           </select>
