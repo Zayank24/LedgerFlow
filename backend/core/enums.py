@@ -1,3 +1,5 @@
+"""Shared enum values for account state, transaction flow, and ledger entries."""
+
 from enum import StrEnum
 
 #user account status

@@ -14,6 +14,7 @@ from backend.models import Base
 from backend.accounts import router as accounts_router
 from backend.history import router as history_router 
 from backend.auth import router as auth_router
+from backend.transactions import router as transactions_router
 
 engine = get_engine()
 
@@ -34,12 +35,14 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
+# Create missing model tables at startup; existing schemas still require migrations.
 Base.metadata.create_all(bind=engine)
 
 # register authentication, account, and transaction routes
 app.include_router(auth_router)
 app.include_router(accounts_router)
 app.include_router(history_router)
+app.include_router(transactions_router)
 
 
 # confirm that the API process is running

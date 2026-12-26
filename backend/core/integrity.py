@@ -1,23 +1,29 @@
+"""Domain-level validation for account permissions and balanced ledger entries.
+
+The transaction service uses these checks before persisting ledger rows; the
+unit tests in tests/unit/test_ledger_integrity.py cover the invariants directly.
+"""
+
 from dataclasses import dataclass
 from uuid import UUID
 
 from backend.core.enums import AccountStatus, EntrySide, TxType
 
-#ledger integrity class containing errors raised for invalid ledger operations
 class LedgerIntegrityError(ValueError):
     """Raised when a ledger invariant or permission rule is violated."""
 
 
-#proposed entry class containing a single account leg before posting
 @dataclass(frozen=True)
 class ProposedEntry:
+    """One signed account leg proposed for a double-entry transaction."""
+
     account_id: UUID
     side: EntrySide
     amount_cents: int  # Signed: negative for debit/outflow, positive for credit/inflow
 
 
-#validate that ledger entries contain at least two nonzero legs that sum to zero
 def validate_zero_sum_entries(entries: list[ProposedEntry]) -> None:
+    """Reject postings with fewer than two nonzero entries or a nonzero total."""
     if len(entries) < 2:
         raise LedgerIntegrityError("Double-entry posting requires at least two entries.")
     if any(e.amount_cents == 0 for e in entries):
@@ -27,8 +33,8 @@ def validate_zero_sum_entries(entries: list[ProposedEntry]) -> None:
         raise LedgerIntegrityError(f"Entries must sum to 0 cents; got {total}.")
 
 
-#assert that an account status permits the requested transaction type
 def assert_account_allowed(status: AccountStatus, tx_type: TxType) -> None:
+    """Raise when an account's current status disallows the requested operation."""
     if tx_type == TxType.TRANSFER:
         if status in (AccountStatus.FROZEN, AccountStatus.UNVERIFIED):
             raise LedgerIntegrityError(f"Transfers disallowed for account status: {status}")
@@ -40,12 +46,12 @@ def assert_account_allowed(status: AccountStatus, tx_type: TxType) -> None:
             raise LedgerIntegrityError("Deposits disallowed for frozen account.")
 
 
-#build the source and destination legs for a valid transfer
 def build_transfer_entries(
     source_account_id: UUID,
     destination_account_id: UUID,
     amount_cents: int,
 ) -> list[ProposedEntry]:
+    """Build debit and credit legs for a positive transfer between distinct accounts."""
     if source_account_id == destination_account_id:
         raise LedgerIntegrityError("Source and destination accounts must differ.")
     if amount_cents <= 0:

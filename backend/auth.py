@@ -160,6 +160,7 @@ def get_current_user(
         )
 
 
+# return the authenticated user's profile for the current bearer token
 @router.get("/me", response_model=AuthenticatedUser)
 def current_user(
     user: AuthenticatedUser = Depends(get_current_user)

@@ -1,3 +1,9 @@
+"""SQLAlchemy models for transactions, double-entry rows, and idempotency records.
+
+Account references come from backend/models/accounts.py; transaction processing
+and ledger validation are implemented in backend/services/transaction_service.py.
+"""
+
 from datetime import datetime
 from typing import Optional
 from uuid import UUID, uuid4
