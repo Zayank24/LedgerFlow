@@ -1,9 +1,17 @@
 "use client";
 
+/*
+ * Recent transaction history table.
+ *
+ * Main use: load 50 transactions for the signed-in user and render status,
+ * direction, date, and amount. Used by frontend/app/page.tsx and depends on
+ * frontend/app/api.ts plus the /transactions/history backend endpoint.
+ */
+
 import { useEffect, useState } from "react";
 import { apiRequest, formatCAD } from "./api";
 
-
+// transaction fields used for the history table
 type Transaction = {
   id: string;
   tx_type: string;
@@ -14,6 +22,7 @@ type Transaction = {
   created_at: string;
 };
 
+// load and display the user's latest 50 transactions
 export default function TransactionHistory({
   token,
   refresh = 0,
@@ -27,6 +36,7 @@ export default function TransactionHistory({
   const [error, setError] = useState("");
 
   useEffect(() => {
+    // Ignore a response if token or refresh changes before this request finishes.
     const controller = new AbortController();
 
     apiRequest<Transaction[]>(

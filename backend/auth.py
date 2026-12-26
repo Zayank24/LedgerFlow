@@ -1,3 +1,10 @@
+"""Authentication and authorization for LedgerFlow.
+
+Main use: register and log in users, then validate JWT bearer tokens for protected
+routes. This module is used by backend/accounts.py, backend/history.py, and
+frontend/app/AuthGate.tsx; it depends on backend/db.py and backend/models/.
+"""
+
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -24,18 +31,22 @@ SECRET_KEY = os.environ["JWT_SECRET"]
 ALGORITHM = "HS256"
 
 password_hasher = PasswordHash.recommended()
+# A precomputed hash keeps failed usernames and passwords from exposing timing differences.
 dummy_hash = password_hasher.hash("unused-dummy-password")
 bearer = HTTPBearer(auto_error=False)
 
 
+# login and registration request fields
 class Credentials(BaseModel):
     email: EmailStr
     password: str = Field(min_length=12, max_length=128)
 
 
+# create a new user account with a securely hashed password
 @router.post("/register", status_code=201)
 def register(data: Credentials):
     with create_session() as session:
+        # Normalize email spelling so "User@example.com" and "user@example.com" share an account.
         user = User(
             email=data.email.lower(),
             password_hash=password_hasher.hash(data.password)
@@ -48,6 +59,7 @@ def register(data: Credentials):
             session.refresh(user)
 
         except IntegrityError:
+            # A unique constraint on email is the authoritative duplicate-account check.
             session.rollback()
             raise HTTPException(
                 status_code=409,
@@ -61,9 +73,11 @@ def register(data: Credentials):
         }
 
 
+# verify credentials and issue a short-lived bearer token
 @router.post("/login")
 def login(data: Credentials):
     with create_session() as session:
+        # A missing user still goes through password verification using dummy_hash above.
         user = session.scalar(
             select(User).where(
                 User.email == data.email.lower()
@@ -84,6 +98,7 @@ def login(data: Credentials):
         token = jwt.encode(
             {
                 "sub": str(user.id),
+                # The API expires sessions after 30 minutes; the frontend does not refresh tokens.
                 "exp": datetime.now(timezone.utc)
                 + timedelta(minutes=30)
             },
@@ -97,16 +112,19 @@ def login(data: Credentials):
         }
 
 
+# authenticated user identity returned by protected endpoints
 class AuthenticatedUser(BaseModel):
     id: uuid.UUID
     email: EmailStr
     role: UserRole
 
 
+# decode the bearer token and load the current database user
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer)
 ) -> AuthenticatedUser:
 
+    # Reuse one exception object to keep missing, malformed, expired, and unknown users consistent.
     unauthorized = HTTPException(
         status_code=401,
         detail="Invalid or expired token",

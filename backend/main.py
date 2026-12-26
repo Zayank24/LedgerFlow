@@ -1,3 +1,10 @@
+"""Application entry point and FastAPI composition root.
+
+Main use: configure CORS, create database tables, register API routers, and expose
+health checks. It composes backend/auth.py, backend/accounts.py, and
+backend/history.py and is the backend target used by the Next.js frontend.
+"""
+
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import text
@@ -10,6 +17,7 @@ from backend.auth import router as auth_router
 
 engine = get_engine()
 
+# configure the FastAPI application and browser origins
 app = FastAPI(
     title="LedgerFlow API",
     description="Financial transaction infrastructure",
@@ -28,10 +36,13 @@ app.add_middleware(
 
 Base.metadata.create_all(bind=engine)
 
+# register authentication, account, and transaction routes
 app.include_router(auth_router)
 app.include_router(accounts_router)
 app.include_router(history_router)
 
+
+# confirm that the API process is running
 @app.get("/health")
 def health_check():
     return {
@@ -40,6 +51,7 @@ def health_check():
     }
 
 
+# verify that the API can reach PostgreSQL
 @app.get("/health/db")
 def database_health():
     try:

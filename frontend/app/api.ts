@@ -1,7 +1,16 @@
+/*
+ * Shared API client for the LedgerFlow dashboard.
+ *
+ * Main use: centralize the API base URL, bearer authentication, error handling,
+ * and CAD formatting. Used by the auth gate and every dashboard component.
+ * Its API contract corresponds to the routers registered in backend/main.py.
+ */
+
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL ||
   "http://127.0.0.1:8001";
 
+// account fields used by the dashboard and transaction forms
 export type Account = {
   id: string;
   currency: string;
@@ -10,6 +19,7 @@ export type Account = {
   created_at: string;
 };
 
+// send an authenticated API request and normalize common failures
 export async function apiRequest<T>(
   path: string,
   token: string,
@@ -29,6 +39,7 @@ export async function apiRequest<T>(
     cache: "no-store",
   });
 
+  // Every authenticated page uses the same 401 behavior to end stale sessions consistently.
   if (response.status === 401) {
     throw new Error("Session expired. Please sign in again.");
   }
@@ -46,6 +57,7 @@ export async function apiRequest<T>(
   return response.json();
 }
 
+// format integer-cent balances using Canadian currency rules
 export function formatCAD(cents: number) {
   return new Intl.NumberFormat("en-CA", {
     style: "currency",
