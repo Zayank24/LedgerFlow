@@ -6,14 +6,23 @@ import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
-from backend.core.enums import AccountStatus, EntrySide, TxStatus
-from backend.models import Account, Base, IdempotencyRecord, LedgerEntry, Transaction, User
+from backend.core.enums import AccountStatus, EntrySide, RiskDecision, TxStatus
+from backend.models import (
+    Account,
+    Base,
+    IdempotencyRecord,
+    LedgerEntry,
+    Review,
+    RiskAssessment,
+    Transaction,
+    User,
+)
 from backend.schemas.transactions import DepositRequest, TransferRequest
 from backend.services.transaction_service import (
     IdempotencyConflictError,
     AccountNotFoundError,
-    AccountRestrictedError,
     InsufficientFundsError,
+    RiskRejectedError,
     create_deposit,
     create_transfer,
 )
@@ -132,7 +141,7 @@ def test_same_idempotency_key_with_different_request_conflicts(
     assert db.scalar(select(func.count(Transaction.id))) == 1
 
 
-def test_deposit_rejects_frozen_account_without_writing_rows(
+def test_deposit_rejects_frozen_account_and_replays_the_persisted_decision(
     db,
     seed_clearing_account,
 ):
@@ -142,21 +151,126 @@ def test_deposit_rejects_frozen_account_without_writing_rows(
         owner_id=user.id,
         status=AccountStatus.FROZEN,
     )
-    seed_clearing_account(db)
+    clearing = seed_clearing_account(db)
     db.commit()
 
-    with pytest.raises(AccountRestrictedError):
+    payload = DepositRequest(
+        destination_account_id=destination.id,
+        amount_cents=100,
+        idempotency_key="deposit-key-frozen",
+    )
+    with pytest.raises(RiskRejectedError) as initial_error:
         create_deposit(
             db,
             user.id,
-            DepositRequest(
+            payload,
+        )
+
+    with pytest.raises(RiskRejectedError) as replay_error:
+        create_deposit(db, user.id, payload)
+
+    assert initial_error.value.reason_code == "account_status_disallowed"
+    assert replay_error.value.reason_code == initial_error.value.reason_code
+    assert replay_error.value.reason_message == initial_error.value.reason_message
+    assert db.scalar(select(func.count(Transaction.id))) == 1
+    rejected = db.scalar(select(Transaction))
+    assert rejected.status == TxStatus.REJECTED
+    assert db.scalar(select(func.count(IdempotencyRecord.id))) == 1
+    assert db.scalar(select(func.count(RiskAssessment.id))) == 1
+    assessment = db.scalar(select(RiskAssessment))
+    assert assessment.reason_code == "account_status_disallowed"
+    assert assessment.reason_message == initial_error.value.reason_message
+    assert db.scalar(select(func.count(LedgerEntry.id))) == 0
+    assert db.get(Account, destination.id).cached_balance_cents == 0
+    assert db.get(Account, clearing.id).cached_balance_cents == 0
+
+
+def test_pending_deposit_is_persisted_and_idempotently_replayed(
+    db,
+    seed_clearing_account,
+):
+    user = create_user(db)
+    destination = create_account(db, owner_id=user.id)
+    clearing = seed_clearing_account(db)
+    db.commit()
+    payload = DepositRequest(
+        destination_account_id=destination.id,
+        amount_cents=500_000,
+        idempotency_key="deposit-key-review",
+    )
+
+    result = create_deposit(db, user.id, payload)
+    replay = create_deposit(db, user.id, payload)
+
+    assert result.id == replay.id
+    assert result.status == replay.status == TxStatus.UNDER_REVIEW
+    assert db.scalar(select(func.count(Transaction.id))) == 1
+    assert db.scalar(select(func.count(IdempotencyRecord.id))) == 1
+    assert db.scalar(select(func.count(RiskAssessment.id))) == 1
+    assert db.scalar(select(func.count(Review.id))) == 1
+    assert db.scalar(select(func.count(LedgerEntry.id))) == 0
+    assert db.get(Account, destination.id).cached_balance_cents == 0
+    assert db.get(Account, clearing.id).cached_balance_cents == 0
+
+
+def test_pending_transfer_does_not_debit_either_account(db):
+    user = create_user(db)
+    source = create_account(db, owner_id=user.id, balance_cents=1_000_000)
+    destination = create_account(db, owner_id=user.id)
+    db.commit()
+
+    result = create_transfer(
+        db,
+        user.id,
+        TransferRequest(
+            source_account_id=source.id,
+            destination_account_id=destination.id,
+            amount_cents=500_000,
+            idempotency_key="transfer-key-review",
+        ),
+    )
+
+    assert result.status == TxStatus.UNDER_REVIEW
+    assert db.scalar(select(func.count(RiskAssessment.id))) == 1
+    assessment = db.scalar(select(RiskAssessment))
+    assert assessment.decision == RiskDecision.REVIEW
+    assert db.scalar(select(func.count(Review.id))) == 1
+    assert db.scalar(select(func.count(LedgerEntry.id))) == 0
+    assert db.get(Account, source.id).cached_balance_cents == 1_000_000
+    assert db.get(Account, destination.id).cached_balance_cents == 0
+
+
+def test_rejected_transfer_persists_decision_without_ledger_mutations(db):
+    user = create_user(db)
+    source = create_account(
+        db,
+        owner_id=user.id,
+        status=AccountStatus.FROZEN,
+        balance_cents=1_000,
+    )
+    destination = create_account(db, owner_id=user.id)
+    db.commit()
+
+    with pytest.raises(RiskRejectedError) as exc_info:
+        create_transfer(
+            db,
+            user.id,
+            TransferRequest(
+                source_account_id=source.id,
                 destination_account_id=destination.id,
-                amount_cents=100,
-                idempotency_key="deposit-key-frozen",
+                amount_cents=250,
+                idempotency_key="transfer-key-frozen",
             ),
         )
 
-    assert db.scalar(select(func.count(Transaction.id))) == 0
+    assert exc_info.value.reason_code == "account_status_disallowed"
+    rejected = db.scalar(select(Transaction))
+    assert rejected.status == TxStatus.REJECTED
+    assert db.scalar(select(func.count(IdempotencyRecord.id))) == 1
+    assert db.scalar(select(func.count(RiskAssessment.id))) == 1
+    assert db.scalar(select(func.count(Review.id))) == 0
+    assert db.scalar(select(func.count(LedgerEntry.id))) == 0
+    assert db.get(Account, source.id).cached_balance_cents == 1_000
     assert db.get(Account, destination.id).cached_balance_cents == 0
 
 

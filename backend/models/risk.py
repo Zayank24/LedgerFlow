@@ -20,6 +20,8 @@ class RiskAssessment(Base):
     model_version: Mapped[str] = mapped_column(String(64), default="rules-only-v0")
     risk_score: Mapped[float] = mapped_column()
     decision: Mapped[RiskDecision] = mapped_column(Enum(RiskDecision))
+    reason_code: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    reason_message: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
     triggered_rules_json: Mapped[str] = mapped_column(String(2000), default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
