@@ -9,20 +9,24 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.core.enums import EntrySide, TxStatus, TxType
+from backend.core.enums import EntrySide, RiskDecision as RiskDisposition, TxStatus, TxType
 from backend.core.integrity import (
-    LedgerIntegrityError,
     ProposedEntry,
-    assert_account_allowed,
     build_transfer_entries,
     validate_zero_sum_entries,
 )
+from backend.core.risk_config import RiskDecision
 from backend.models.accounts import Account
 from backend.models.ledger import IdempotencyRecord, LedgerEntry, Transaction
+from backend.models.risk import RiskAssessment
 from backend.schemas.transactions import (
     DepositRequest,
     TransactionRead,
     TransferRequest,
+)
+from backend.services.risk_service import (
+    decision_requires_review,
+    evaluate_transaction_risk,
 )
 
 
@@ -40,6 +44,23 @@ class AccountRestrictedError(Exception):
 
 class InsufficientFundsError(Exception):
     """Raised when the source account cannot cover a transfer."""
+
+
+class RiskRejectedError(Exception):
+    """Raised after a rejected risk decision has been durably recorded."""
+
+    _FORBIDDEN_CODES = frozenset(
+        {
+            "account_status_disallowed",
+            "unsupported_account_status",
+        }
+    )
+
+    def __init__(self, reason_code: str, reason_message: str) -> None:
+        self.reason_code = reason_code
+        self.reason_message = reason_message
+        self.status_code = 403 if reason_code in self._FORBIDDEN_CODES else 422
+        super().__init__(reason_message)
 
 
 def _request_hash(operation: TxType, payload: BaseModel) -> str:
@@ -95,6 +116,26 @@ def _lookup_replay(
         transaction = db.get(Transaction, record.transaction_id)
         if transaction is None:
             raise RuntimeError("Idempotency record references a missing transaction.")
+        if transaction.status == TxStatus.REJECTED:
+            assessment = db.scalar(
+                select(RiskAssessment)
+                .where(
+                    RiskAssessment.transaction_id == transaction.id,
+                    RiskAssessment.decision == RiskDisposition.REJECT,
+                    RiskAssessment.reason_code.is_not(None),
+                    RiskAssessment.reason_message.is_not(None),
+                )
+                .order_by(RiskAssessment.created_at.desc())
+                .limit(1)
+            )
+            if assessment is None:
+                raise RuntimeError(
+                    "Rejected transaction has no persisted risk decision details."
+                )
+            raise RiskRejectedError(
+                assessment.reason_code,
+                assessment.reason_message,
+            )
         return _to_read(transaction)
 
     # Transaction.idempotency_key is globally unique in the current schema.
@@ -144,21 +185,17 @@ def _entries_from_proposals(
     ]
 
 
-def _finish_transaction(
+def _create_transaction(
     db: Session,
-    user_id: UUID,
     operation: TxType,
     payload: DepositRequest | TransferRequest,
     source_account_id: UUID | None,
     destination_account_id: UUID,
-    entries: list[ProposedEntry],
-) -> TransactionRead:
-    """Persist ledger rows and the result record, then commit the operation."""
-    validate_zero_sum_entries(entries)
-
+) -> Transaction:
+    """Create the transaction row needed to attach a risk assessment."""
     transaction = Transaction(
         tx_type=operation,
-        status=TxStatus.POSTED,
+        status=TxStatus.PENDING,
         currency=payload.currency,
         amount_cents=payload.amount_cents,
         source_account_id=source_account_id,
@@ -167,13 +204,58 @@ def _finish_transaction(
     )
     db.add(transaction)
     db.flush()
+    return transaction
 
+
+def _finish_risk_decision(
+    db: Session,
+    user_id: UUID,
+    payload: DepositRequest | TransferRequest,
+    request_hash: str,
+    transaction: Transaction,
+    decision: RiskDecision,
+) -> TransactionRead | None:
+    """Persist review or rejection outcomes without posting ledger entries."""
+    if decision.allowed:
+        return None
+
+    pending_review = decision_requires_review(decision)
+    if pending_review:
+        transaction.status = TxStatus.UNDER_REVIEW
+    else:
+        transaction.status = TxStatus.REJECTED
+
+    _save_idempotency_record(
+        db,
+        scope=str(user_id),
+        key=payload.idempotency_key,
+        request_hash=request_hash,
+        transaction=transaction,
+    )
+    db.commit()
+
+    if not pending_review:
+        raise RiskRejectedError(decision.reason_code, decision.reason_message)
+    return _to_read(transaction)
+
+
+def _finish_transaction(
+    db: Session,
+    user_id: UUID,
+    payload: DepositRequest | TransferRequest,
+    request_hash: str,
+    transaction: Transaction,
+    entries: list[ProposedEntry],
+) -> TransactionRead:
+    """Persist posted ledger rows and the result record, then commit."""
+    validate_zero_sum_entries(entries)
+    transaction.status = TxStatus.POSTED
     db.add_all(_entries_from_proposals(transaction.id, entries))
     _save_idempotency_record(
         db,
         scope=str(user_id),
         key=payload.idempotency_key,
-        request_hash=_request_hash(operation, payload),
+        request_hash=request_hash,
         transaction=transaction,
     )
     db.commit()
@@ -230,11 +312,6 @@ def create_deposit(
                 "Destination account is not owned by the authenticated user."
             )
 
-        try:
-            assert_account_allowed(destination.status, TxType.DEPOSIT)
-        except LedgerIntegrityError as exc:
-            raise AccountRestrictedError(str(exc)) from exc
-
         if destination.currency != payload.currency:
             raise AccountRestrictedError(
                 "Deposit currency does not match the destination account."
@@ -275,15 +352,33 @@ def create_deposit(
         ]
         validate_zero_sum_entries(proposals)
 
+        transaction = _create_transaction(
+            db,
+            TxType.DEPOSIT,
+            payload,
+            source_account_id=None,
+            destination_account_id=destination.id,
+        )
+        decision = evaluate_transaction_risk(db, transaction)
+        risk_result = _finish_risk_decision(
+            db,
+            user_id,
+            payload,
+            request_hash,
+            transaction,
+            decision,
+        )
+        if risk_result is not None:
+            return risk_result
+
         clearing.cached_balance_cents -= payload.amount_cents
         destination.cached_balance_cents += payload.amount_cents
         return _finish_transaction(
             db,
             user_id,
-            TxType.DEPOSIT,
             payload,
-            source_account_id=None,
-            destination_account_id=destination.id,
+            request_hash,
+            transaction,
             entries=proposals,
         )
     except IntegrityError:
@@ -344,18 +439,10 @@ def create_transfer(
                 "Source account is not owned by the authenticated user."
             )
 
-        try:
-            assert_account_allowed(source.status, TxType.TRANSFER)
-            assert_account_allowed(destination.status, TxType.TRANSFER)
-        except LedgerIntegrityError as exc:
-            raise AccountRestrictedError(str(exc)) from exc
-
         if source.currency != payload.currency or destination.currency != payload.currency:
             raise AccountRestrictedError(
                 "Transfer currency must match both account currencies."
             )
-        if source.cached_balance_cents < payload.amount_cents:
-            raise InsufficientFundsError("Insufficient funds for this transfer.")
 
         proposals = build_transfer_entries(
             source.id,
@@ -364,15 +451,36 @@ def create_transfer(
         )
         validate_zero_sum_entries(proposals)
 
+        transaction = _create_transaction(
+            db,
+            TxType.TRANSFER,
+            payload,
+            source_account_id=source.id,
+            destination_account_id=destination.id,
+        )
+        decision = evaluate_transaction_risk(db, transaction)
+        risk_result = _finish_risk_decision(
+            db,
+            user_id,
+            payload,
+            request_hash,
+            transaction,
+            decision,
+        )
+        if risk_result is not None:
+            return risk_result
+
+        if source.cached_balance_cents < payload.amount_cents:
+            raise InsufficientFundsError("Insufficient funds for this transfer.")
+
         source.cached_balance_cents -= payload.amount_cents
         destination.cached_balance_cents += payload.amount_cents
         return _finish_transaction(
             db,
             user_id,
-            TxType.TRANSFER,
             payload,
-            source_account_id=source.id,
-            destination_account_id=destination.id,
+            request_hash,
+            transaction,
             entries=proposals,
         )
     except IntegrityError:
