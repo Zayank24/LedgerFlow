@@ -10,6 +10,15 @@ export type Account = {
   status: string;
   balance_cents: number;
   created_at: string;
+  permissions?: {
+    allow_deposit: boolean;
+    allow_transfer: boolean;
+    allow_withdraw: boolean;
+    max_deposit_cents: number | null;
+    max_transfer_cents: number | null;
+    max_withdraw_cents: number | null;
+    daily_volume_cap_cents: number | null;
+  };
 };
 
 // keep the status code and error details so the frontend
@@ -73,4 +82,23 @@ export function formatCAD(cents: number) {
     style: "currency",
     currency: "CAD",
   }).format(cents / 100);
+}
+// get the actual error message from the backend
+export function riskReasonMessage(
+  detail: unknown
+): string | undefined {
+  if (typeof detail === "string") {
+    return detail;
+  }
+
+  if (
+    typeof detail === "object" &&
+    detail !== null &&
+    "reason_message" in detail &&
+    typeof detail.reason_message === "string"
+  ) {
+    return detail.reason_message;
+  }
+
+  return undefined;
 }

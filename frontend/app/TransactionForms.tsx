@@ -1,21 +1,22 @@
 "use client";
 
 /*
- * Deposit and transfer form for the LedgerFlow dashboard.
- *
- * Main use: validate simulated CAD amounts and submit idempotent transaction
- * requests. Used by frontend/app/page.tsx and depends on frontend/app/api.ts
- * and the /transactions/deposit and /transactions/transfer backend routes.
+ * Handles deposits and transfers in the sandbox.
+ * Checks account restrictions and prevents duplicate transactions.
  */
 
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { apiRequest, ApiError, formatCAD } from "./api";
+import {
+  apiRequest,
+  ApiError,
+  formatCAD,
+  riskReasonMessage,
+} from "./api";
 import type { Account } from "./api";
 
 type Mode = "deposit" | "transfer";
 
-// submit deposits or transfers and keep the form state synchronized
 export default function TransactionForms({
   token,
   accounts,
@@ -38,7 +39,7 @@ export default function TransactionForms({
     key: string;
   } | null>(null);
 
-  // validate the amount and send one idempotent transaction request
+  // validate and submit the transaction
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
@@ -46,12 +47,13 @@ export default function TransactionForms({
 
     const value = amount.trim();
 
-    // Accept decimal-dollar input, but normalize it to integer cents before sending it.
+    // make sure the amount is valid
     if (!/^\d+(\.\d{1,2})?$/.test(value)) {
       setError("Enter a valid dollar amount with up to two decimals.");
       return;
     }
 
+    // convert dollars into cents for the backend
     const [dollars, fraction = ""] = value.split(".");
     const cents = Number(dollars + fraction.padEnd(2, "0"));
 
@@ -65,8 +67,6 @@ export default function TransactionForms({
       return;
     }
 
-    // Deposit payloads omit source_account_id; transfer payloads include it through the conditional spread.
-    // check the account restrictions before calling the backend
     const sourceAccount = accounts.find(
       (account) => account.id === source
     );
@@ -75,24 +75,25 @@ export default function TransactionForms({
       (account) => account.id === destination
     );
 
+    // check the restrictions using the backend permissions
     if (
       mode === "deposit" &&
-      destinationAccount?.status === "frozen"
+      destinationAccount?.permissions?.allow_deposit === false
     ) {
-      setError("Deposits are blocked on frozen accounts.");
+      setError("Deposits are restricted on this account.");
       return;
     }
 
     if (
       mode === "transfer" &&
-      sourceAccount &&
-      ["unverified", "frozen"].includes(sourceAccount.status)
+      sourceAccount?.permissions?.allow_transfer === false
     ) {
       setError(
         "Your source account is restricted from making transfers."
       );
       return;
     }
+
     const payload = {
       destination_account_id: destination,
       amount_cents: cents,
@@ -104,8 +105,7 @@ export default function TransactionForms({
 
     const fingerprint = JSON.stringify({ mode, payload });
 
-    // Reusing the key across retries prevents the same request from posting twice.
-    // It changes only when the transaction inputs change or the submit succeeds.
+    // reuse the same key if the same transaction is retried
     if (pending.current?.fingerprint !== fingerprint) {
       pending.current = {
         fingerprint,
@@ -128,11 +128,18 @@ export default function TransactionForms({
         }
       );
 
-      setMessage(
-        result.status === "posted"
-          ? "Transaction posted successfully."
-          : "Transaction submitted. Check your history for its status."
-      );
+      // tell the user if the transaction was posted or held
+      if (result.status === "posted") {
+        setMessage("Transaction posted successfully.");
+      } else if (result.status === "under_review") {
+        setMessage(
+          "Transaction is under review. Your funds have not been posted yet."
+        );
+      } else {
+        setMessage(
+          "Transaction submitted. Check your history for its status."
+        );
+      }
 
       setAmount("");
       pending.current = null;
@@ -140,39 +147,39 @@ export default function TransactionForms({
       onSuccess();
 
     } catch (err) {
-  // handle errors depending on the backend response
-  if (err instanceof ApiError) {
-    if (err.status === 409) {
-      // dont create another key and risk a duplicate payment
-      setError(
-        "Transaction conflict. Check your history before retrying."
-      );
-    } else if (err.status === 422) {
-      setError(
-        typeof err.detail === "string"
-          ? err.detail
-          : "Invalid transaction details. Check your inputs."
-      );
-    } else if (err.status === 403) {
-      setError(
-        typeof err.detail === "string"
-          ? err.detail
-          : "Your account is restricted from this transaction."
-      );
-    } else {
-      setError(err.message);
+      // display the actual reason provided by the backend
+      if (err instanceof ApiError) {
+        const reason = riskReasonMessage(err.detail);
+
+        if (err.status === 409) {
+          setError(
+            reason ??
+              "Transaction conflict. Check your history before retrying."
+          );
+        } else if (err.status === 422) {
+          setError(
+            reason ??
+              "Invalid transaction details. Check your inputs."
+          );
+        } else if (err.status === 403) {
+          setError(
+            reason ??
+              "Your account is restricted from this transaction."
+          );
+        } else {
+          setError(err.message);
+        }
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to submit transaction."
+        );
+      }
+    } finally {
+      // enable the form again once the request finishes
+      setLoading(false);
     }
-  } else {
-    setError(
-      err instanceof Error
-        ? err.message
-        : "Unable to submit transaction."
-    );
-  }
-} finally {
-  // finished processing, enable the form again
-  setLoading(false);
-}
   }
 
   const inputStyle =
@@ -180,7 +187,6 @@ export default function TransactionForms({
 
   return (
     <section className="bg-white rounded-xl border border-gray-200 p-6">
-
       <div className="flex gap-3 mb-6">
         {(["deposit", "transfer"] as Mode[]).map((item) => (
           <button
@@ -212,15 +218,14 @@ export default function TransactionForms({
       <p className="text-gray-500 text-sm mt-2 mb-6">
         All transactions use simulated CAD funds.
       </p>
+
       {/* show the restrictions before the user submits anything */}
       <div className="mb-6 rounded-lg bg-amber-50 border border-amber-200 p-4 text-sm text-amber-800">
-        {mode === "deposit"
-          ? "Deposits are allowed on unverified accounts, but not frozen accounts."
-          : "Unverified and frozen accounts are restricted from making transfers."}
+        Account permissions depend on verification status, risk
+        restrictions and transaction limits.
       </div>
 
       <form onSubmit={submit} className="space-y-5">
-
         {mode === "transfer" && (
           <label className="block text-sm font-medium">
             From account
@@ -248,9 +253,7 @@ export default function TransactionForms({
         )}
 
         <label className="block text-sm font-medium">
-          {mode === "deposit"
-            ? "Deposit into"
-            : "To account"}
+          {mode === "deposit" ? "Deposit into" : "To account"}
 
           <select
             required
