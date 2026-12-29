@@ -166,3 +166,16 @@ def current_user(
     user: AuthenticatedUser = Depends(get_current_user)
 ):
     return user
+
+# check if the logged in user is an admin
+def require_admin(
+    user: AuthenticatedUser = Depends(get_current_user)
+) -> AuthenticatedUser:
+
+    if user.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=403,
+            detail="Admin access required"
+        )
+
+    return user
