@@ -48,7 +48,7 @@ class DepositRequest(BaseModel):
 
 # Transaction data returned to API clients.
 class TransactionRead(BaseModel):
-    """Posted transaction fields returned to API clients."""
+    """Transaction fields returned by deposit and transfer endpoints."""
 
     id: UUID
     tx_type: TxType
