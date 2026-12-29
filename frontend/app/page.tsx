@@ -1,33 +1,31 @@
 "use client";
 
 /*
- * LedgerFlow authenticated dashboard.
- *
- * Main use: switch between overview, account, transaction, and placeholder
- * operational views while sharing account data and refresh state. It is the
- * top-level Next.js screen in this file, wrapped by AuthGate, and uses api.ts,
- * TransactionForms.tsx, and TransactionHistory.tsx. Its data comes from the
- * account and transaction routers in backend/.
+ * Main LedgerFlow dashboard.
+ * Connects accounts, transactions, verification and admin views.
  */
 
 import AuthGate from "./AuthGate";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { apiRequest, formatCAD } from "./api";
 import type { Account } from "./api";
 import TransactionHistory from "./TransactionHistory";
 import TransactionForms from "./TransactionForms";
+import VerificationPanel from "./VerificationPanel";
+import AdminPanel from "./AdminPanel";
+import AccountRestrictions from "./AccountRestrictions";
 
 const sections = {
   Overview: "Your financial activity at a glance.",
   Accounts: "Create and manage your financial accounts.",
   Transactions: "Monitor and review your money movements.",
+  Verification: "Manage your identity verification.",
   Operations: "Manage risk, compliance and reconciliation.",
   Sandbox: "Simulate transactions and test system reliability.",
 };
 
 type Section = keyof typeof sections;
 
-// authenticated dashboard with account, transaction, and placeholder views
 function Dashboard({ token }: { token: string }) {
   const [active, setActive] = useState<Section>("Overview");
   const [accounts, setAccounts] = useState<Account[] | null>(null);
@@ -36,7 +34,13 @@ function Dashboard({ token }: { token: string }) {
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
 
-  // load accounts and cancel stale requests when the view changes
+  // refresh balances and permissions without reloading the page
+  const refreshAccounts = useCallback(() => {
+    setLoading(true);
+    setRefresh((value) => value + 1);
+  }, []);
+
+  // load accounts from the backend
   useEffect(() => {
     const controller = new AbortController();
 
@@ -44,8 +48,10 @@ function Dashboard({ token }: { token: string }) {
       signal: controller.signal,
     })
       .then((data) => {
-        setAccounts(data);
-        setError("");
+        if (!controller.signal.aborted) {
+          setAccounts(data);
+          setError("");
+        }
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
@@ -62,7 +68,7 @@ function Dashboard({ token }: { token: string }) {
     return () => controller.abort();
   }, [token, refresh]);
 
-  // create a CAD sandbox account and open the accounts view
+  // create a new sandbox account
   async function createAccount() {
     setCreating(true);
     setError("");
@@ -94,20 +100,21 @@ function Dashboard({ token }: { token: string }) {
     }
   }
 
-  const totalBalance = accounts?.reduce(
-    (total, account) => total + account.balance_cents,
-    0
-  ) ?? 0;
+  const totalBalance =
+    accounts?.reduce(
+      (total, account) => total + account.balance_cents,
+      0
+    ) ?? 0;
 
-  // These dashboard counts are projections of the account records returned by the API.
-  const verifiedAccounts = accounts?.filter(
-    (account) => account.status === "verified"
-  ).length ?? 0;
+  // count how many accounts are verified
+  const verifiedAccounts =
+    accounts?.filter(
+      (account) => account.status === "verified"
+    ).length ?? 0;
 
   return (
     <div className="min-h-screen bg-[#f5f6f3] text-[#202923] flex">
-
-      {/* Sidebar */}
+      {/* sidebar */}
       <aside className="w-64 shrink-0 bg-white border-r border-gray-200 p-6 flex flex-col">
         <h1 className="text-2xl font-semibold tracking-tight">
           LedgerFlow
@@ -140,12 +147,14 @@ function Dashboard({ token }: { token: string }) {
         </div>
       </aside>
 
-      {/* Main workspace */}
+      {/* main dashboard */}
       <main className="flex-1 min-w-0 p-10">
-
         <header className="flex justify-between items-center mb-10">
           <div>
-            <h2 className="text-3xl font-semibold">{active}</h2>
+            <h2 className="text-3xl font-semibold">
+              {active}
+            </h2>
+
             <p className="text-gray-500 mt-2">
               {sections[active]}
             </p>
@@ -157,14 +166,17 @@ function Dashboard({ token }: { token: string }) {
         </header>
 
         {error && (
-          <div role="alert" className="mb-6 rounded-xl bg-red-50 p-4 text-red-700 text-sm">
+          <div
+            role="alert"
+            className="mb-6 rounded-xl bg-red-50 p-4 text-red-700 text-sm"
+          >
             {error}
+
             <button
               className="ml-4 underline"
               onClick={() => {
-                setLoading(true);
                 setError("");
-                setRefresh((value) => value + 1);
+                refreshAccounts();
               }}
             >
               Retry
@@ -204,15 +216,15 @@ function Dashboard({ token }: { token: string }) {
               {[
                 {
                   label: "Financial accounts",
-                  value: accounts?.length ?? "—",
+                  value: accounts?.length ?? "-",
                 },
                 {
                   label: "Verified accounts",
-                  value: accounts ? verifiedAccounts : "—",
+                  value: accounts ? verifiedAccounts : "-",
                 },
                 {
                   label: "Transactions",
-                  value: "—",
+                  value: "-",
                 },
               ].map(({ label, value }) => (
                 <div
@@ -296,11 +308,15 @@ function Dashboard({ token }: { token: string }) {
                       {account.currency} account
                     </h3>
 
-                    <span className={`px-3 py-1 rounded-full text-xs capitalize ${
-                      account.status === "verified"
-                        ? "bg-green-100 text-green-700"
-                        : "bg-amber-100 text-amber-800"
-                    }`}>
+                    <span
+                      className={`px-3 py-1 rounded-full text-xs capitalize ${
+                        account.status === "verified"
+                          ? "bg-green-100 text-green-700"
+                          : ["frozen", "closed"].includes(account.status)
+                          ? "bg-red-100 text-red-700"
+                          : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
                       {account.status.replace(/_/g, " ")}
                     </span>
                   </div>
@@ -316,6 +332,8 @@ function Dashboard({ token }: { token: string }) {
                   <p className="text-xs text-gray-400 mt-5 break-all">
                     {account.id}
                   </p>
+
+                  <AccountRestrictions account={account} />
                 </div>
               ))}
             </div>
@@ -326,45 +344,55 @@ function Dashboard({ token }: { token: string }) {
               </p>
             )}
           </>
-          ) : active === "Transactions" ? (
-            <div className="space-y-6">
-              <TransactionForms
-                token={token}
-                accounts={accounts ?? []}
-                onSuccess={() => {
-                  setLoading(true);
-                  setRefresh((value) => value + 1);
-                }}
-              />
+        ) : active === "Transactions" ? (
+          <div className="space-y-6">
+            <TransactionForms
+              token={token}
+              accounts={accounts ?? []}
+              onSuccess={refreshAccounts}
+            />
 
-              <TransactionHistory
-                token={token}
-                refresh={refresh}
-              />
-            </div>
-          ) : (
+            <TransactionHistory
+              token={token}
+              refresh={refresh}
+            />
+          </div>
+        ) : active === "Verification" ? (
+          <VerificationPanel
+            token={token}
+            onRefresh={refreshAccounts}
+          />
+        ) : (
           <section className="bg-white border border-gray-200 rounded-xl p-10">
-            <h3 className="text-xl font-medium">{active}</h3>
+            <h3 className="text-xl font-medium">
+              {active}
+            </h3>
 
-          <p className="text-gray-500 mt-3">
-            {sections[active]}
-          </p>
+            <p className="text-gray-500 mt-3">
+              {sections[active]}
+            </p>
 
-          <p className="text-sm text-gray-400 mt-8">
-            This module is under development.
-          </p>
-        </section>
-      )}
+            <p className="text-sm text-gray-400 mt-8">
+              This module is under development.
+            </p>
+          </section>
+        )}
       </main>
     </div>
   );
 }
 
-// Gate the dashboard behind login or account registration.
+// show the admin dashboard based on the user's role
 export default function Home() {
   return (
     <AuthGate>
-      {(token) => <Dashboard token={token} />}
+      {(token, role) =>
+        role === "admin" ? (
+          <AdminPanel token={token} />
+        ) : (
+          <Dashboard token={token} />
+        )
+      }
     </AuthGate>
   );
 }

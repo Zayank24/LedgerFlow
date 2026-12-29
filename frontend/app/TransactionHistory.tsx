@@ -1,17 +1,13 @@
 "use client";
 
 /*
- * Recent transaction history table.
- *
- * Main use: load 50 transactions for the signed-in user and render status,
- * direction, date, and amount. Used by frontend/app/page.tsx and depends on
- * frontend/app/api.ts plus the /transactions/history backend endpoint.
+ * Shows recent transactions and their current status.
+ * Makes it clear which transactions have actually been posted.
  */
 
 import { useEffect, useState } from "react";
 import { apiRequest, formatCAD } from "./api";
 
-// transaction fields used for the history table
 type Transaction = {
   id: string;
   tx_type: string;
@@ -22,7 +18,6 @@ type Transaction = {
   created_at: string;
 };
 
-// load and display the user's latest 50 transactions
 export default function TransactionHistory({
   token,
   refresh = 0,
@@ -35,8 +30,8 @@ export default function TransactionHistory({
 
   const [error, setError] = useState("");
 
+  // get the latest 50 transactions
   useEffect(() => {
-    // Ignore a response if token or refresh changes before this request finishes.
     const controller = new AbortController();
 
     apiRequest<Transaction[]>(
@@ -45,8 +40,10 @@ export default function TransactionHistory({
       { signal: controller.signal }
     )
       .then((data) => {
-        setTransactions(data);
-        setError("");
+        if (!controller.signal.aborted) {
+          setTransactions(data);
+          setError("");
+        }
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
@@ -105,6 +102,7 @@ export default function TransactionHistory({
                 <tr key={tx.id}>
                   <td className="py-4 capitalize">
                     {tx.tx_type.replace(/_/g, " ")}
+
                     <p className="text-xs text-gray-500">
                       {tx.direction}
                     </p>
@@ -117,29 +115,48 @@ export default function TransactionHistory({
                   </td>
 
                   <td className="py-4">
-                    <span className={`rounded-full px-3 py-1 text-xs capitalize ${
-                      tx.status === "posted"
-                        ? "bg-green-100 text-green-700"
-                        : ["failed", "rejected"].includes(tx.status)
-                        ? "bg-red-100 text-red-700"
-                        : "bg-amber-100 text-amber-800"
-                    }`}>
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs capitalize ${
+                        tx.status === "posted"
+                          ? "bg-green-100 text-green-700"
+                          : ["failed", "rejected"].includes(tx.status)
+                          ? "bg-red-100 text-red-700"
+                          : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
                       {tx.status.replace(/_/g, " ")}
                     </span>
                   </td>
 
-                  <td className={`py-4 text-right font-medium ${
-                    tx.direction === "incoming" &&
-                    tx.status === "posted"
-                      ? "text-green-700"
-                      : "text-gray-800"
-                  }`}>
-                    {tx.direction === "incoming"
-                      ? "+"
-                      : tx.direction === "outgoing"
-                      ? "−"
+                  <td
+                    className={`py-4 text-right font-medium ${
+                      tx.direction === "incoming" &&
+                      tx.status === "posted"
+                        ? "text-green-700"
+                        : "text-gray-800"
+                    }`}
+                  >
+                    {/* only show money as added or removed if it posted */}
+                    {tx.status === "posted"
+                      ? tx.direction === "incoming"
+                        ? "+"
+                        : tx.direction === "outgoing"
+                        ? "-"
+                        : ""
                       : ""}
+
                     {formatCAD(tx.amount_cents)}
+
+                    {/* make it clear that held funds arent credited yet */}
+                    {tx.status !== "posted" && (
+                      <p className="text-xs font-normal text-gray-500 mt-1">
+                        {tx.direction === "incoming"
+                          ? ["under_review", "pending"].includes(tx.status)
+                            ? "Not credited yet"
+                            : "Not credited"
+                          : "Not posted"}
+                      </p>
+                    )}
                   </td>
                 </tr>
               ))}

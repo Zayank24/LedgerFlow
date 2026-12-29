@@ -15,6 +15,8 @@ from backend.accounts import router as accounts_router
 from backend.history import router as history_router 
 from backend.auth import router as auth_router
 from backend.transactions import router as transactions_router
+from backend.verification import router as verification_router
+from backend.admin import router as admin_router
 
 engine = get_engine()
 
@@ -43,7 +45,8 @@ app.include_router(auth_router)
 app.include_router(accounts_router)
 app.include_router(history_router)
 app.include_router(transactions_router)
-
+app.include_router(verification_router)
+app.include_router(admin_router)
 
 # confirm that the API process is running
 @app.get("/health")
