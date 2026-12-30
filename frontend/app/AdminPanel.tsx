@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { apiRequest } from "./api";
 import AdminOperations from "./AdminOperations";
+import OperationsDashboard from "./OperationsDashboard";
 
 type VerificationRequest = {
   id: string;
@@ -17,6 +18,7 @@ export default function AdminPanel({
 }: {
   token: string;
 }) {
+  const [active, setActive] = useState<"Operations" | "Verification" | "Accounts">("Operations");
   const [requests, setRequests] = useState<VerificationRequest[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -27,6 +29,7 @@ export default function AdminPanel({
 
   // get all pending verification requests
   useEffect(() => {
+    if (active !== "Verification") return;
     const controller = new AbortController();
 
     apiRequest<VerificationRequest[]>(
@@ -35,8 +38,10 @@ export default function AdminPanel({
       { signal: controller.signal }
     )
       .then((data) => {
-        setRequests(data);
-        setError("");
+        if (!controller.signal.aborted) {
+          setRequests(data);
+          setError("");
+        }
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
@@ -50,7 +55,7 @@ export default function AdminPanel({
       });
 
     return () => controller.abort();
-  }, [token, refresh]);
+  }, [token, refresh, active]);
 
   // approve or reject the selected verification request
   async function review(
@@ -109,10 +114,35 @@ export default function AdminPanel({
         </h1>
 
         <p className="mt-2 text-gray-500">
-          Manage identity verification and account compliance.
+          Manage investigations, verification and sandbox accounts.
         </p>
       </header>
 
+      <nav aria-label="Admin sections" className="mb-6 flex flex-wrap gap-2 border-b border-gray-200">
+        {(["Operations", "Verification", "Accounts"] as const).map((tab) => (
+          <button
+            key={tab}
+            disabled={busy !== null}
+            onClick={() => {
+              if (tab === "Verification" && active !== tab) setLoading(true);
+              setActive(tab);
+            }}
+            aria-current={active === tab ? "page" : undefined}
+            className={`border-b-2 px-5 py-3 text-sm font-medium ${
+              active === tab
+                ? "border-[#204a39] text-[#204a39]"
+                : "border-transparent text-gray-500 hover:text-gray-800"
+            }`}
+          >
+            {tab}
+          </button>
+        ))}
+      </nav>
+
+      {/* keep the verification queue and account controls in their own tabs */}
+      {active === "Operations" && <OperationsDashboard token={token} />}
+      {active === "Accounts" && <AdminOperations token={token} />}
+      {active === "Verification" && (
       <section className="rounded-xl border border-gray-200 bg-white p-6">
         <div className="flex justify-between items-center mb-6">
           <div>
@@ -222,7 +252,7 @@ export default function AdminPanel({
           </div>
         )}
       </section>
-      <AdminOperations token={token} />
+      )}
     </main>
   );
 }
