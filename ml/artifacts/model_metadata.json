@@ -1,0 +1,201 @@
+{
+  "class_order": [
+    "allow",
+    "pending_review",
+    "reject"
+  ],
+  "dataset_class_counts": {
+    "allow": 231,
+    "pending_review": 157,
+    "reject": 243
+  },
+  "dataset_row_count": 631,
+  "fraud_score_formula": "1.0 - P(\"allow\")",
+  "label_provenance": "Synthetic labels are rule-derived outcomes imitating Day 3 risk rules, not confirmed real-world chargebacks.",
+  "metrics": {
+    "logistic_regression": {
+      "class_order": [
+        "allow",
+        "pending_review",
+        "reject"
+      ],
+      "classification_report": {
+        "accuracy": 1.0,
+        "allow": {
+          "f1-score": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "support": 46.0
+        },
+        "macro avg": {
+          "f1-score": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "support": 127.0
+        },
+        "pending_review": {
+          "f1-score": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "support": 32.0
+        },
+        "reject": {
+          "f1-score": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "support": 49.0
+        },
+        "weighted avg": {
+          "f1-score": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "support": 127.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          46,
+          0,
+          0
+        ],
+        [
+          0,
+          32,
+          0
+        ],
+        [
+          0,
+          0,
+          49
+        ]
+      ],
+      "fraud_score_validation": {
+        "all_within_0_1": true,
+        "formula": "1.0 - P(\"allow\")",
+        "maximum": 0.9991594924057127,
+        "minimum": 0.0005702595166114932
+      },
+      "log_loss": 0.03097613913055985,
+      "macro_f1": 1.0,
+      "roc_auc_ovr_macro": 1.0,
+      "test_sample_count": 127
+    },
+    "random_forest": {
+      "class_order": [
+        "allow",
+        "pending_review",
+        "reject"
+      ],
+      "classification_report": {
+        "accuracy": 0.9921259842519685,
+        "allow": {
+          "f1-score": 0.989247311827957,
+          "precision": 0.9787234042553191,
+          "recall": 1.0,
+          "support": 46.0
+        },
+        "macro avg": {
+          "f1-score": 0.9929793444924805,
+          "precision": 0.9929078014184397,
+          "recall": 0.9931972789115647,
+          "support": 127.0
+        },
+        "pending_review": {
+          "f1-score": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "support": 32.0
+        },
+        "reject": {
+          "f1-score": 0.9896907216494846,
+          "precision": 1.0,
+          "recall": 0.9795918367346939,
+          "support": 49.0
+        },
+        "weighted avg": {
+          "f1-score": 0.9921277299599273,
+          "precision": 0.9922935165019267,
+          "recall": 0.9921259842519685,
+          "support": 127.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          46,
+          0,
+          0
+        ],
+        [
+          0,
+          32,
+          0
+        ],
+        [
+          1,
+          0,
+          48
+        ]
+      ],
+      "fraud_score_validation": {
+        "all_within_0_1": true,
+        "formula": "1.0 - P(\"allow\")",
+        "maximum": 1.0,
+        "minimum": 0.0
+      },
+      "log_loss": 0.01615015201791137,
+      "macro_f1": 0.9929793444924805,
+      "roc_auc_ovr_macro": 1.0,
+      "test_sample_count": 127
+    }
+  },
+  "model_name": "logistic_regression",
+  "random_forest_top_features": [
+    {
+      "feature": "num__rolling_24h_volume_cents",
+      "importance": 0.16904397523480683
+    },
+    {
+      "feature": "num__amount_to_daily_volume_ratio",
+      "importance": 0.12218079237802784
+    },
+    {
+      "feature": "num__burst_tx_per_minute",
+      "importance": 0.10315886102731306
+    },
+    {
+      "feature": "num__burst_to_window_ratio",
+      "importance": 0.09725169674813708
+    },
+    {
+      "feature": "num__velocity_burst_count",
+      "importance": 0.0901375380215849
+    },
+    {
+      "feature": "num__daily_volume_after_tx",
+      "importance": 0.09010553775773086
+    },
+    {
+      "feature": "num__velocity_window_count",
+      "importance": 0.08427146783613806
+    },
+    {
+      "feature": "num__amount_cents",
+      "importance": 0.0654656505861059
+    },
+    {
+      "feature": "num__window_tx_per_hour",
+      "importance": 0.06041836958075671
+    },
+    {
+      "feature": "cat__account_status_verified",
+      "importance": 0.04405773471755254
+    }
+  ],
+  "selection_criterion": "Highest test macro F1; ties are broken by higher macro OVR ROC-AUC, then lower log loss.",
+  "split_row_counts": {
+    "test": 127,
+    "train": 504
+  },
+  "split_seed": 42,
+  "test_size": 0.2
+}

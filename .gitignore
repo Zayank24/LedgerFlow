@@ -24,4 +24,11 @@ dist/
 Thumbs.db
 
 # generated data files
-ml/
+ml/*
+!ml/.gitkeep
+!ml/eda.py
+!ml/features.py
+!ml/train.py
+!ml/artifacts/
+ml/artifacts/*
+!ml/artifacts/model_metadata.json
