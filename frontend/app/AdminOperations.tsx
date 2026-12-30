@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiRequest, formatCAD } from "./api";
+import { apiRequest } from "./api";
 
 type ManagedAccount = {
   id: string;
@@ -10,26 +10,12 @@ type ManagedAccount = {
   currency: string;
 };
 
-type RiskReview = {
-  id: string;
-  transaction_id: string;
-  tx_type: string;
-  amount_cents: number;
-  currency: string;
-  status: string;
-  risk_score: number | null;
-  reason_code: string | null;
-  reason_message: string | null;
-  created_at: string;
-};
-
 export default function AdminOperations({
   token,
 }: {
   token: string;
 }) {
   const [accounts, setAccounts] = useState<ManagedAccount[]>([]);
-  const [reviews, setReviews] = useState<RiskReview[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -37,26 +23,18 @@ export default function AdminOperations({
   const [message, setMessage] = useState("");
   const [refresh, setRefresh] = useState(0);
 
-  // load customer accounts and pending risk reviews
+  // load customer accounts
   useEffect(() => {
     const controller = new AbortController();
 
-    Promise.all([
-      apiRequest<ManagedAccount[]>(
-        "/admin/accounts",
-        token,
-        { signal: controller.signal }
-      ),
-      apiRequest<RiskReview[]>(
-        "/admin/reviews",
-        token,
-        { signal: controller.signal }
-      )
-    ])
-      .then(([accountData, reviewData]) => {
-        setAccounts(accountData);
-        setReviews(reviewData);
-        setError("");
+    apiRequest<ManagedAccount[]>("/admin/accounts", token, {
+      signal: controller.signal
+    })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setAccounts(data);
+          setError("");
+        }
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
@@ -129,7 +107,7 @@ export default function AdminOperations({
           }}
           className="rounded-lg border bg-white px-4 py-2 text-sm"
         >
-          Refresh operations
+          Refresh accounts
         </button>
       </div>
 
@@ -168,7 +146,7 @@ export default function AdminOperations({
                   <div>
                     <p className="font-medium">{account.email}</p>
                     <p className="text-xs text-gray-500 mt-1">
-                      {account.currency} · {account.id}
+                      {account.currency} - {account.id}
                     </p>
                   </div>
 
@@ -224,62 +202,6 @@ export default function AdminOperations({
         )}
       </section>
 
-      <section className="rounded-xl border border-gray-200 bg-white p-6">
-        <h2 className="text-xl font-semibold">
-          Transaction review queue
-        </h2>
-
-        <p className="mt-1 text-sm text-gray-500">
-          Transactions held by the risk engine.
-        </p>
-
-        {loading ? (
-          <p className="mt-6 text-gray-500">Loading reviews...</p>
-        ) : reviews.length === 0 ? (
-          <p className="py-12 text-center text-gray-500">
-            {error
-              ? "Unable to load reviews."
-              : "No pending transaction reviews."}
-          </p>
-        ) : (
-          <div className="space-y-4 mt-6">
-            {reviews.map((review) => (
-              <article
-                key={review.id}
-                className="rounded-lg border border-gray-200 p-5"
-              >
-                <div className="flex justify-between">
-                  <h3 className="font-semibold capitalize">
-                    {review.tx_type.replace(/_/g, " ")}
-                  </h3>
-
-                  <span className="rounded-full bg-amber-100 text-amber-800 px-3 py-1 text-xs">
-                    Under review
-                  </span>
-                </div>
-
-                <p className="text-2xl font-semibold mt-3">
-                  {formatCAD(review.amount_cents)}
-                </p>
-
-                <p className="text-sm text-gray-600 mt-3">
-                  {review.reason_message ?? "Manual review required."}
-                </p>
-
-                <p className="text-xs text-gray-500 mt-2">
-                  Risk score: {review.risk_score ?? "Unavailable"}
-                  {" · "}
-                  {new Date(review.created_at).toLocaleString()}
-                </p>
-
-                <p className="text-xs text-gray-400 mt-2 break-all">
-                  {review.transaction_id}
-                </p>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
     </div>
   );
 }
