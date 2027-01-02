@@ -11,7 +11,7 @@ from backend.core.enums import RiskDecision as RiskDisposition
 from backend.core.enums import TxStatus, TxType
 from backend.core.risk_config import RiskDecision, RiskSettings, risk_settings
 from backend.models.accounts import Account
-from backend.models.ledger import Transaction
+from backend.models.ledger import LedgerEntry, Transaction
 from backend.models.risk import Review, RiskAssessment
 
 
@@ -97,9 +97,23 @@ def _prior_posted_volume(
     end: datetime,
 ) -> int:
     """Sum only completed transaction volume for an account in the rolling window."""
+    # use the ledger posting time for held transactions released later
+    posted_at = (
+        select(func.max(LedgerEntry.created_at))
+        .where(LedgerEntry.transaction_id == Transaction.id)
+        .correlate(Transaction)
+        .scalar_subquery()
+    )
+    effective_time = func.coalesce(posted_at, Transaction.created_at)
     volume = db.scalar(
         select(func.coalesce(func.sum(Transaction.amount_cents), 0)).where(
-            *_account_activity_filter(account_id, transaction_id, start, end),
+            Transaction.id != transaction_id,
+            effective_time >= start,
+            effective_time <= end,
+            or_(
+                Transaction.source_account_id == account_id,
+                Transaction.destination_account_id == account_id,
+            ),
             Transaction.status == TxStatus.POSTED,
         )
     )
@@ -148,6 +162,7 @@ def evaluate_transaction_risk(
     *,
     settings: RiskSettings = risk_settings,
     now: datetime | None = None,
+    persist_outcome: bool = True,
 ) -> RiskDecision:
     """Evaluate a persisted transaction and record denied or review outcomes.
 
@@ -285,12 +300,13 @@ def evaluate_transaction_risk(
             reason_message=" ".join(dict.fromkeys(hard_messages + review_messages)),
             flags=flags,
         )
-        _persist_risk_outcome(
-            db,
-            persisted_transaction,
-            decision,
-            RiskDisposition.REJECT,
-        )
+        if persist_outcome:
+            _persist_risk_outcome(
+                db,
+                persisted_transaction,
+                decision,
+                RiskDisposition.REJECT,
+            )
         return decision
 
     if review_flags:
@@ -301,12 +317,13 @@ def evaluate_transaction_risk(
             reason_message=" ".join(dict.fromkeys(review_messages)),
             flags=flags,
         )
-        _persist_risk_outcome(
-            db,
-            persisted_transaction,
-            decision,
-            RiskDisposition.REVIEW,
-        )
+        if persist_outcome:
+            _persist_risk_outcome(
+                db,
+                persisted_transaction,
+                decision,
+                RiskDisposition.REVIEW,
+            )
         return decision
 
     return RiskDecision(
