@@ -1,0 +1,9 @@
+external_ref_id,transaction_id,amount_cents,currency,status,settled_at
+ext-001,txn-001,12500,CAD,posted,2025-01-15T10:00:00Z
+ext-002,txn-002,4999,CAD,posted,2025-01-15T10:05:00Z
+ext-003,txn-003,2499,CAD,posted,2025-01-15T10:10:00Z
+ext-004,txn-004,7500,USD,failed,2025-01-15T10:15:00Z
+ext-006-a,txn-006,8100,CAD,posted,2025-01-15T10:25:00Z
+ext-006-b,txn-006,8100,CAD,posted,2025-01-15T10:26:00Z
+ext-007,txn-007,1000,EUR,posted,2025-01-15T10:30:00Z
+ext-008,txn-008,6200,CAD,posted,2025-01-15T10:35:00Z
