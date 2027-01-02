@@ -4,6 +4,10 @@ import { useEffect, useState } from "react";
 import { apiRequest } from "./api";
 import AdminOperations from "./AdminOperations";
 import OperationsDashboard from "./OperationsDashboard";
+import ReconciliationDashboard from "./ReconciliationDashboard";
+import MetricsDashboard from "./MetricsDashboard";
+import AuditLogs from "./AuditLogs";
+import ReconciliationSandbox from "./ReconciliationSandbox";
 
 type VerificationRequest = {
   id: string;
@@ -18,7 +22,7 @@ export default function AdminPanel({
 }: {
   token: string;
 }) {
-  const [active, setActive] = useState<"Operations" | "Verification" | "Accounts">("Operations");
+  const [active, setActive] = useState<"Operations" | "Verification" | "Accounts" | "Reconciliation" | "Sandbox" | "Analytics" | "Audit logs">("Operations");
   const [requests, setRequests] = useState<VerificationRequest[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -114,12 +118,12 @@ export default function AdminPanel({
         </h1>
 
         <p className="mt-2 text-gray-500">
-          Manage investigations, verification and sandbox accounts.
+          Manage investigations, reconciliation and sandbox accounts.
         </p>
       </header>
 
       <nav aria-label="Admin sections" className="mb-6 flex flex-wrap gap-2 border-b border-gray-200">
-        {(["Operations", "Verification", "Accounts"] as const).map((tab) => (
+        {(["Operations", "Verification", "Accounts", "Reconciliation", "Sandbox", "Analytics", "Audit logs"] as const).map((tab) => (
           <button
             key={tab}
             disabled={busy !== null}
@@ -142,6 +146,10 @@ export default function AdminPanel({
       {/* keep the verification queue and account controls in their own tabs */}
       {active === "Operations" && <OperationsDashboard token={token} />}
       {active === "Accounts" && <AdminOperations token={token} />}
+      {active === "Reconciliation" && <ReconciliationDashboard token={token} />}
+      {active === "Sandbox" && <ReconciliationSandbox token={token} />}
+      {active === "Analytics" && <MetricsDashboard token={token} />}
+      {active === "Audit logs" && <AuditLogs token={token} />}
       {active === "Verification" && (
       <section className="rounded-xl border border-gray-200 bg-white p-6">
         <div className="flex justify-between items-center mb-6">

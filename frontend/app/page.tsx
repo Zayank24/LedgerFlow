@@ -14,13 +14,13 @@ import TransactionForms from "./TransactionForms";
 import VerificationPanel from "./VerificationPanel";
 import AdminPanel from "./AdminPanel";
 import AccountRestrictions from "./AccountRestrictions";
+import SandboxPanel from "./SandboxPanel";
 
 const sections = {
   Overview: "Your financial activity at a glance.",
   Accounts: "Create and manage your financial accounts.",
   Transactions: "Monitor and review your money movements.",
   Verification: "Manage your identity verification.",
-  Operations: "Manage risk, compliance and reconciliation.",
   Sandbox: "Simulate transactions and test system reliability.",
 };
 
@@ -363,19 +363,12 @@ function Dashboard({ token }: { token: string }) {
             onRefresh={refreshAccounts}
           />
         ) : (
-          <section className="bg-white border border-gray-200 rounded-xl p-10">
-            <h3 className="text-xl font-medium">
-              {active}
-            </h3>
-
-            <p className="text-gray-500 mt-3">
-              {sections[active]}
-            </p>
-
-            <p className="text-sm text-gray-400 mt-8">
-              This module is under development.
-            </p>
-          </section>
+          <SandboxPanel
+            token={token}
+            accounts={accounts ?? []}
+            loadingAccounts={loading}
+            onRefresh={refreshAccounts}
+          />
         )}
       </main>
     </div>

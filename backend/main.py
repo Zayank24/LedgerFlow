@@ -19,6 +19,7 @@ from backend.verification import router as verification_router
 from backend.admin import router as admin_router
 from backend.routes.reconciliation import router as reconciliation_router
 from backend.operations import router as operations_router
+from backend.reporting import router as reporting_router
 
 engine = get_engine()
 
@@ -51,6 +52,7 @@ app.include_router(verification_router)
 app.include_router(admin_router)
 app.include_router(reconciliation_router)
 app.include_router(operations_router)
+app.include_router(reporting_router)
 
 # confirm that the API process is running
 @app.get("/health")
